@@ -159,7 +159,8 @@ if (!primaryMongoUrl && !localMongoUrl) {
 // ✅ CORS configuration
 const allowedOrigins = [
   'http://localhost:5173',
-  'https://basha-ecommerces.vercel.app'
+  'https://basha-ecommerces.vercel.app',
+  'https://basha-ecommerce-backend-17el.onrender.com'
 ];
 
 const corsOptions = {
