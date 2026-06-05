@@ -159,8 +159,7 @@ if (!primaryMongoUrl && !localMongoUrl) {
 // ✅ CORS configuration
 const allowedOrigins = [
   'http://localhost:5173',
-  'https://basha-ecommerces.vercel.app',
-  'https://basha-ecommerce-backend-17el.onrender.com'
+  'https://bashs-ecommerce-frontend.vercel.app'
 ];
 
 const corsOptions = {
@@ -168,7 +167,7 @@ const corsOptions = {
     if (!origin || allowedOrigins.includes(origin)) {
       callback(null, true);
     } else {
-      callback(new Error('Not allowed by CORS'));
+      callback(new Error(`CORS policy does not allow origin ${origin}`));
     }
   },
   credentials: true,
@@ -176,6 +175,7 @@ const corsOptions = {
 
 // Middleware
 app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ limit: '25mb', extended: true }));
 app.use(cookieParser());
