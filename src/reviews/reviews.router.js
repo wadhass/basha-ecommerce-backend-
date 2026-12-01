@@ -88,36 +88,37 @@ const express = require('express');
 const mongoose = require('mongoose');
 const Reviews = require('./reviews.model');
 const Products = require('../products/products.model');
+const verifyToken = require('../middleware/verifyToken');
 
 const router = express.Router();
 
 // POST add/update review
-router.post('/post-review', async (req, res) => {
-  console.log("Incoming Payload:", req.body);  // 🔍 must show { comment, rating, userId, productId }
-
-  const { comment, rating, userId, productId } = req.body;
-  if (!comment || rating == null || !userId || !productId) {
-    return res.status(400).json({
-      message: 'All fields are required',
-      received: { comment, rating, userId, productId }
-    });
+router.post('/post-review', verifyToken, async (req, res) => {
+  const { comment, rating, productId } = req.body;
+  if (!comment?.trim() || rating == null || !productId) {
+    return res.status(400).json({ message: 'Comment, rating, and product ID are required' });
   }
 
-  if (
-    !mongoose.Types.ObjectId.isValid(userId) ||
-    !mongoose.Types.ObjectId.isValid(productId)
-  ) {
+  if (!mongoose.Types.ObjectId.isValid(productId)) {
     return res.status(400).json({ message: 'Invalid IDs' });
+  }
+  const numericRating = Number(rating);
+  if (!Number.isFinite(numericRating) || numericRating < 1 || numericRating > 5) {
+    return res.status(400).json({ message: 'Rating must be between 1 and 5' });
   }
 
   try {
+    const product = await Products.findOne({ _id: productId, isActive: true });
+    if (!product) return res.status(404).json({ message: 'Product not found' });
+
+    const userId = req.userId;
     let review = await Reviews.findOne({ userId, productId });
     if (review) {
-      review.comment = comment;
-      review.rating  = rating;
+      review.comment = comment.trim();
+      review.rating = numericRating;
       await review.save();
     } else {
-      review = await Reviews.create({ comment, rating, userId, productId });
+      review = await Reviews.create({ comment: comment.trim(), rating: numericRating, userId, productId });
     }
 
     // Recalculate average rating
@@ -134,10 +135,13 @@ router.post('/post-review', async (req, res) => {
 
 
 // GET user reviews
-router.get('/user-reviews/:userId', async (req, res) => {
+router.get('/user-reviews/:userId', verifyToken, async (req, res) => {
   const { userId } = req.params;
   if (!mongoose.Types.ObjectId.isValid(userId)) {
     return res.status(400).json({ message: 'Invalid user ID' });
+  }
+  if (req.role !== 'admin' && req.userId !== userId) {
+    return res.status(403).json({ message: 'You can only view your own reviews' });
   }
   try {
     const reviews = await Reviews.find({ userId }).sort({ createdAt: -1 });

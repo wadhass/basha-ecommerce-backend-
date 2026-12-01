@@ -540,6 +540,8 @@
 const express = require('express');
 const User = require('./user.model');
 const generateToken = require('../middleware/generateToken');
+const verifyToken = require('../middleware/verifyToken');
+const verifyAdmin = require('../middleware/verifyAdmin');
 const { body, validationResult } = require('express-validator');
 const router = express.Router();
 
@@ -608,24 +610,17 @@ router.post(
 
     const { email, password } = req.body;
     try {
-      console.log('📝 Login attempt for email:', email);
       const user = await User.findOne({ email });
       if (!user) {
-        console.log('❌ User not found for email:', email);
         return res.status(401).json({ message: "Invalid email or password" });
       }
 
-      console.log('✓ User found, comparing password...');
       const isMatch = await user.comparePassword(password);
-      console.log('✓ Password match result:', isMatch);
       if (!isMatch) {
-        console.log('❌ Password mismatch for user:', email);
         return res.status(401).json({ message: "Invalid email or password" });
       }
-      console.log('✓ Password matched, generating token...');
 
       const token = await generateToken(user._id);
-      console.log('✓ Token generated successfully');
 
       res.cookie("token", token, {
         httpOnly: true,
@@ -633,7 +628,6 @@ router.post(
         sameSite: "None",
       });
 
-      console.log('✓ Login successful for user:', email);
       res.status(200).json({
         message: "Logged in successfully",
         token,
@@ -666,11 +660,47 @@ router.post('/logout', (req, res) => {
   res.status(200).json({ message: "Logged out successfully" });
 });
 
-// (Optional) Edit or update profile
-router.patch('/edit-profile', async (req, res) => {
+router.get('/users', verifyToken, verifyAdmin, async (req, res) => {
+  try {
+    const users = await User.find({}, 'username email role profileImage createdAt').sort({ createdAt: -1 });
+    res.json(users);
+  } catch (error) {
+    console.error('Error fetching users:', error);
+    res.status(500).json({ message: 'Failed to fetch users' });
+  }
+});
+
+router.delete('/users/:id', verifyToken, verifyAdmin, async (req, res) => {
+  try {
+    const user = await User.findByIdAndDelete(req.params.id);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    res.json({ message: 'User deleted successfully' });
+  } catch (error) {
+    res.status(400).json({ message: 'Invalid user ID' });
+  }
+});
+
+router.put('/users/:id', verifyToken, verifyAdmin, async (req, res) => {
+  if (!['user', 'admin'].includes(req.body.role)) {
+    return res.status(400).json({ message: 'Invalid role' });
+  }
+  try {
+    const user = await User.findByIdAndUpdate(req.params.id, { role: req.body.role }, { new: true });
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    res.json({ message: 'User role updated successfully' });
+  } catch (error) {
+    res.status(400).json({ message: 'Invalid user ID' });
+  }
+});
+
+// Edit or update profile
+router.patch('/edit-profile', verifyToken, async (req, res) => {
   const { userId, username, bio, profession, profileImage } = req.body;
   if (!userId) {
     return res.status(400).json({ message: "User ID is required" });
+  }
+  if (req.role !== 'admin' && req.userId !== userId) {
+    return res.status(403).json({ message: 'You can only edit your own profile' });
   }
   try {
     const user = await User.findById(userId);

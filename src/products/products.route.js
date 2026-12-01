@@ -366,29 +366,88 @@ const verifyAdmin = require('../middleware/verifyAdmin');
 
 const router = express.Router();
 
+// GET related products
+router.get('/related/:id', async (req, res) => {
+  const { id } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return res.status(400).json({ message: 'Invalid product ID' });
+  }
+
+  try {
+    const product = await Products.findOne({
+      _id: id,
+      isActive: { $ne: false },
+    }).select('category name');
+    if (!product) return res.status(404).json({ message: 'Product not found' });
+
+    const related = await Products.find({
+      _id: { $ne: product._id },
+      isActive: { $ne: false },
+      category: product.category,
+    })
+      .sort({ rating: -1, createdAt: -1 })
+      .limit(8);
+
+    res.json(related);
+  } catch (err) {
+    console.error('Error fetching related products:', err.message);
+    res.status(500).json({ message: 'Failed to fetch related products' });
+  }
+});
+
 // GET all products
 router.get('/', async (req, res) => {
   try {
-    const { category, color, minPrice, maxPrice, page = 1, limit = 10 } = req.query;
-    const filter = {};
+    const {
+      category,
+      color,
+      minPrice,
+      maxPrice,
+      search,
+      featured,
+      sort = 'newest',
+      page = 1,
+      limit = 10,
+    } = req.query;
+    const filter = { isActive: { $ne: false } };
 
     if (category && category !== 'all') filter.category = category;
     if (color    && color    !== 'all') filter.color    = color;
+    if (featured === 'true') filter.featured = true;
+    if (search?.trim()) {
+      const escapedSearch = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filter.$or = [
+        { name: { $regex: escapedSearch, $options: 'i' } },
+        { description: { $regex: escapedSearch, $options: 'i' } },
+      ];
+    }
     if (minPrice || maxPrice) {
-      const min = parseFloat(minPrice) || 0, max = parseFloat(maxPrice);
-      if (!isNaN(max)) filter.price = { $gte: min, $lte: max };
+      const range = {};
+      const min = Number(minPrice);
+      const max = Number(maxPrice);
+      if (Number.isFinite(min) && min >= 0) range.$gte = min;
+      if (Number.isFinite(max) && max >= 0) range.$lte = max;
+      if (Object.keys(range).length) filter.price = range;
     }
 
-    const skip         = (page-1)*limit;
+    const parsedPage = Math.max(1, parseInt(page, 10) || 1);
+    const parsedLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
+    const skip = (parsedPage - 1) * parsedLimit;
     const totalProducts= await Products.countDocuments(filter);
-    const totalPages   = Math.ceil(totalProducts/limit);
+    const totalPages   = Math.ceil(totalProducts / parsedLimit);
+    const sortOptions = {
+      newest: { createdAt: -1 },
+      priceLow: { price: 1 },
+      priceHigh: { price: -1 },
+      rating: { rating: -1 },
+    };
 
     const products = await Products.find(filter)
-      .skip(skip).limit(limit)
+      .skip(skip).limit(parsedLimit)
       .populate('author','username email')
-      .sort({ createdAt: -1 });
+      .sort(sortOptions[sort] || sortOptions.newest);
 
-    res.json({ products, totalProducts, totalPages, currentPage: +page });
+    res.json({ products, totalProducts, totalPages, currentPage: parsedPage });
   } catch (err) {
     console.error('Error fetching products:', err.message);
     res.status(500).json({ message: 'Failed to fetch products' });
@@ -402,7 +461,7 @@ router.get('/:id', async (req, res) => {
     return res.status(400).json({ message: 'Invalid product ID' });
   }
   try {
-    const product = await Products.findById(id)
+    const product = await Products.findOne({ _id: id, isActive: { $ne: false } })
       .populate('author','username email');
     if (!product) {
       return res.status(404).json({ message: 'Product not found' });
@@ -420,7 +479,13 @@ router.get('/:id', async (req, res) => {
 // POST create product
 router.post('/create-product', verifyToken, verifyAdmin, async (req, res) => {
   try {
-    const newProduct   = new Products({ ...req.body });
+    const newProduct = new Products({
+      ...req.body,
+      price: Number(req.body.price),
+      oldPrice: req.body.oldPrice === '' ? undefined : Number(req.body.oldPrice),
+      stock: Number(req.body.stock ?? 0),
+      author: req.userId,
+    });
     const savedProduct = await newProduct.save();
     res.status(201).json(savedProduct);
   } catch (err) {
@@ -436,7 +501,15 @@ router.patch('/update-product/:id', verifyToken, verifyAdmin, async (req, res) =
     return res.status(400).json({ message: 'Invalid product ID' });
   }
   try {
-    const updated = await Products.findByIdAndUpdate(id, req.body, { new: true });
+    const updates = { ...req.body };
+    if (updates.price !== undefined) updates.price = Number(updates.price);
+    if (updates.oldPrice !== undefined) {
+      updates.oldPrice = updates.oldPrice === '' ? undefined : Number(updates.oldPrice);
+    }
+    if (updates.stock !== undefined) updates.stock = Number(updates.stock);
+    delete updates.author;
+
+    const updated = await Products.findByIdAndUpdate(id, updates, { new: true, runValidators: true });
     if (!updated) return res.status(404).json({ message: 'Product not found' });
     res.json({ message: 'Product updated', product: updated });
   } catch (err) {

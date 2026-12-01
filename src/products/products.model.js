@@ -33,11 +33,15 @@ const productSchema = new mongoose.Schema({
   name:        { type: String, required: true, trim: true },
   category:    { type: String, trim: true },
   description: { type: String, trim: true },
-  price:       { type: Number, required: true },
-  oldPrice:    Number,
-  image:       String,
-  color:       String,
-  rating:      { type: Number, default: 0 },
+  price:       { type: Number, required: true, min: 0 },
+  oldPrice:    { type: Number, min: 0 },
+  image:       { type: String, trim: true },
+  images:      [{ type: String, trim: true }],
+  color:       { type: String, trim: true },
+  rating:      { type: Number, default: 0, min: 0, max: 5 },
+  stock:       { type: Number, default: 0, min: 0 },
+  featured:    { type: Boolean, default: false },
+  isActive:    { type: Boolean, default: true },
   author:      { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }
 }, { timestamps: true });
 
